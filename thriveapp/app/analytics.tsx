@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Modal, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { getAnalyticsData, AnalyticsData } from '../services/bookingService';
+import { getAnalyticsData, AnalyticsData, getLifetimeSessionTotals, LifetimeSessionTotals } from '../services/bookingService';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors, Radii, Spacing, Typography, bookingTypeColor } from '@/constants/theme';
@@ -25,6 +25,7 @@ export default function AnalyticsScreen() {
     const [data, setData] = useState<AnalyticsData | null>(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [lifetime, setLifetime] = useState<LifetimeSessionTotals | null>(null);
 
     // Detail Modal State
     const [detailModalVisible, setDetailModalVisible] = useState(false);
@@ -43,13 +44,27 @@ export default function AnalyticsScreen() {
         }
     }, []);
 
+    // All-time totals don't depend on the selected day, so they load once (and on refresh)
+    const fetchLifetime = useCallback(async () => {
+        try {
+            setLifetime(await getLifetimeSessionTotals());
+        } catch (error) {
+            console.error('Error fetching lifetime session totals:', error);
+        }
+    }, []);
+
     useEffect(() => {
         fetchData(targetDate);
     }, [targetDate, fetchData]);
 
+    useEffect(() => {
+        fetchLifetime();
+    }, [fetchLifetime]);
+
     const onRefresh = () => {
         setRefreshing(true);
         fetchData(targetDate);
+        fetchLifetime();
     };
 
     // Colour means booking type (same as everywhere else in the app); anything that
@@ -184,6 +199,16 @@ export default function AnalyticsScreen() {
                     <StatCard title="Gym sessions" value={data?.gymBookingsThisWeek ?? 0} icon="barbell-outline" color={bookingTypeColor(theme, 'gym')} />
                     <StatCard title="PT sessions" value={data?.ptSessionsThisWeek ?? 0} icon="body-outline" color={bookingTypeColor(theme, 'pt')} />
                     <StatCard title="Cancellations" value={data?.cancelledThisWeek ?? 0} icon="close-circle-outline" color={theme.danger} />
+                </View>
+
+                {/* ALL TIME */}
+                <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 28 }]}>All Time</Text>
+                <Text style={[styles.subSectionTitle, { color: theme.textSecondary }]}>Confirmed sessions that have taken place</Text>
+                <View style={styles.statsGrid}>
+                    <StatCard title="Total sessions" value={lifetime?.total ?? 0} icon="trophy-outline" />
+                    <StatCard title="Gym sessions" value={lifetime?.gym ?? 0} icon="barbell-outline" color={bookingTypeColor(theme, 'gym')} />
+                    <StatCard title="PT sessions" value={lifetime?.pt ?? 0} icon="body-outline" color={bookingTypeColor(theme, 'pt')} />
+                    <StatCard title="Group sessions" value={lifetime?.group ?? 0} icon="people-outline" color={bookingTypeColor(theme, 'group')} />
                 </View>
 
                 {/* GROUP SESSIONS */}

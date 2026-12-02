@@ -1,4 +1,4 @@
-import { collection, query, where, getDocs, addDoc, Timestamp, doc, getDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, query, where, getDocs, getCountFromServer, addDoc, Timestamp, doc, getDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../config/firebaseConfig';
 import { addMinutes, startOfDay, endOfDay, isBefore, isEqual, addDays, addWeeks, addMonths, startOfMonth, endOfMonth } from '@/utils/dates';
 import type { WorkingHours } from './workingHours';
@@ -752,6 +752,43 @@ export interface AnalyticsData {
     }[];
     bookingsForDay: (Booking & { user?: UserProfile; instructorName?: string })[];
 }
+
+export interface LifetimeSessionTotals {
+    total: number;
+    gym: number;
+    pt: number;
+    group: number;
+}
+
+// All-time count of sessions that have actually happened: confirmed bookings whose
+// start time has passed. Gym and PT are counted server-side (no documents downloaded);
+// group bookings have one row per member, so they're fetched and de-duplicated into
+// sessions by groupId + startTime, the same way the monthly group stats are.
+export const getLifetimeSessionTotals = async (asOf: Date = new Date()): Promise<LifetimeSessionTotals> => {
+    const pastConfirmed = (type: Booking['type']) => query(
+        collection(db, BOOKINGS_COLLECTION),
+        where('type', '==', type),
+        where('status', '==', 'confirmed'),
+        where('startTime', '<=', Timestamp.fromDate(asOf))
+    );
+
+    const [gymCount, ptCount, groupSnapshot] = await Promise.all([
+        getCountFromServer(pastConfirmed('gym')),
+        getCountFromServer(pastConfirmed('pt')),
+        getDocs(pastConfirmed('group')),
+    ]);
+
+    const groupSessions = new Set<string>();
+    groupSnapshot.docs.forEach(d => {
+        const { groupId, startTime } = d.data();
+        if (groupId) groupSessions.add(`${groupId}-${startTime.toMillis()}`);
+    });
+
+    const gym = gymCount.data().count;
+    const pt = ptCount.data().count;
+    const group = groupSessions.size;
+    return { total: gym + pt + group, gym, pt, group };
+};
 
 export const getAnalyticsData = async (targetDate: Date = new Date()): Promise<AnalyticsData> => {
     const startOfToday = startOfDay(targetDate);
