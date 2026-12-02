@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [3.8.0] - 2026-12-02
+
+### Added
+- **All-Time Session Totals**: Analytics now has an All Time section showing how many sessions have taken place since the app began, in total and split into gym, PT and group sessions. Only confirmed sessions that have already started are counted. A group class counts once, however many members were booked into it.
+
+### Changed
+- **Block Out Time In 15-Minute Steps**: PTs can now block out any length of time, from 15 minutes up to 16 hours, using − and + buttons that move in 15-minute steps. There are also quick picks for 1, 2, 4 and 8 hours. Lengths like 5h 15m now work, including for repeating blocks.
+
 ## [3.7.0] - 2026-11-04
 
 ### Added
