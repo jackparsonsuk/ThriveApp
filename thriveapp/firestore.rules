@@ -134,8 +134,8 @@ service cloud.firestore {
       // Any signed-in user can read groups (needs it to hydrate class names)
       allow read: if isSignedIn();
       
-      // PTs can create groups they own
-      allow create: if isPT() && request.resource.data.ptId == request.auth.uid;
+      // PTs can create groups they own; admins can create a group for any PT
+      allow create: if (isPT() && request.resource.data.ptId == request.auth.uid) || isAdmin();
       
       // PTs can update/delete their own groups. Any user can update memberIds, but only
       // to add or remove *themselves* - not to add/remove other users.
@@ -164,9 +164,9 @@ service cloud.firestore {
         (isPT() && get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.ptId == request.auth.uid)
       );
 
-      // PTs can create invites, but only for groups they own
-      allow create: if isPT() &&
-        get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ptId == request.auth.uid;
+      // PTs can create invites, but only for groups they own; admins can invite to any group
+      allow create: if isAdmin() || (isPT() &&
+        get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ptId == request.auth.uid);
 
       // Only the invited user (matched by email) can accept/decline their own invite
       allow update: if isSignedIn() && (

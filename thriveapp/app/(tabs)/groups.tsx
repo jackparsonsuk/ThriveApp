@@ -2,8 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/auth';
-import { createGroup, getPTGroups, Group, GroupInvite, inviteToGroup, getGroupMembers, getGroupInvites, getPendingInvitesForEmail, acceptGroupInvite, declineGroupInvite, getClientGroups, removeGroupMember, deleteGroup } from '../../services/groupService';
-import { UserProfile, getGymBookingsForDate, bookGroupSession, Booking, getGroupSessions, cancelBooking } from '../../services/bookingService';
+import { createGroup, getPTGroups, getAllGroups, Group, GroupInvite, inviteToGroup, getGroupMembers, getGroupInvites, getPendingInvitesForEmail, acceptGroupInvite, declineGroupInvite, getClientGroups, removeGroupMember, deleteGroup } from '../../services/groupService';
+import { UserProfile, getGymBookingsForDate, bookGroupSession, Booking, getGroupSessions, cancelBooking, getAllPTs } from '../../services/bookingService';
 import { format, addDays, startOfDay, addMinutes, setHours, setMinutes, isBefore } from '@/utils/dates';
 import { useRouter } from 'expo-router';
 import CustomAlert from '../../components/CustomAlert';
@@ -41,6 +41,13 @@ export default function GroupsScreen() {
     const [isCreateModalVisible, setCreateModalVisible] = useState(false);
     const [newGroupName, setNewGroupName] = useState('');
     const [creatingGroup, setCreatingGroup] = useState(false);
+    // Admins pick which PT owns a new group
+    const [trainers, setTrainers] = useState<UserProfile[]>([]);
+    const [newGroupPtId, setNewGroupPtId] = useState<string | null>(null);
+
+    const isAdmin = userProfile?.role === 'admin';
+    const canManageGroups = userProfile?.role === 'pt' || isAdmin;
+    const trainerName = (ptId: string) => trainers.find(t => t.id === ptId)?.name ?? 'Unknown trainer';
     
     // Invite State
     const [isInviteModalVisible, setInviteModalVisible] = useState(false);
@@ -79,7 +86,13 @@ export default function GroupsScreen() {
         try {
             const profile = userProfile;
             
-            if (profile?.role === 'pt') {
+            if (profile?.role === 'admin') {
+                const [allGroups, allTrainers] = await Promise.all([getAllGroups(), getAllPTs()]);
+                allTrainers.sort((a, b) => a.name.localeCompare(b.name));
+                allGroups.sort((a, b) => a.name.localeCompare(b.name));
+                setTrainers(allTrainers);
+                setGroups(allGroups);
+            } else if (profile?.role === 'pt') {
                 const ptGroups = await getPTGroups(user!.uid);
                 setGroups(ptGroups);
             } else if (profile?.email) {
@@ -167,11 +180,17 @@ export default function GroupsScreen() {
             setAlertConfig({ visible: true, title: 'Error', message: 'Group name cannot be empty.', isError: true });
             return;
         }
+        const ownerId = isAdmin ? newGroupPtId : user!.uid;
+        if (!ownerId) {
+            setAlertConfig({ visible: true, title: 'Error', message: 'Choose the trainer who will run this group.', isError: true });
+            return;
+        }
         setCreatingGroup(true);
         try {
-            await createGroup(user!.uid, newGroupName.trim());
+            await createGroup(ownerId, newGroupName.trim());
             setCreateModalVisible(false);
             setNewGroupName('');
+            setNewGroupPtId(null);
             await loadInitialData(); // Refresh groups
             setAlertConfig({ visible: true, title: 'Success', message: 'Group created successfully.', isSuccess: true });
         } catch (error) {
@@ -270,7 +289,8 @@ export default function GroupsScreen() {
         setBookingLoading(true);
         try {
             const endTime = addMinutes(startTime, 60); // 1 hour session
-            await bookGroupSession(selectedGroup.id!, user!.uid, startTime, endTime);
+            // The session belongs to the group's trainer, even when an admin books it
+            await bookGroupSession(selectedGroup.id!, selectedGroup.ptId, startTime, endTime);
             
             await loadGroupDetails(selectedGroup); // Refresh upcoming sessions list
             
@@ -376,7 +396,7 @@ export default function GroupsScreen() {
         );
     }
 
-    if (userProfile?.role !== 'pt') {
+    if (!canManageGroups) {
         return (
             <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top']}>
                 <View style={styles.headerContainer}>
@@ -490,7 +510,7 @@ export default function GroupsScreen() {
                 <View style={styles.headerContainer}>
                     <ScreenHeader
                         title={selectedGroup.name}
-                        subtitle={`${members.length} member${members.length === 1 ? '' : 's'}`}
+                        subtitle={`${isAdmin ? `${trainerName(selectedGroup.ptId)} · ` : ''}${members.length} member${members.length === 1 ? '' : 's'}`}
                         onBack={() => setSelectedGroup(null)}
                         backLabel="Groups"
                     />
@@ -572,7 +592,7 @@ export default function GroupsScreen() {
                     )}
 
                     {/* Danger Zone: Delete Group */}
-                    {userProfile?.role === 'pt' && (
+                    {canManageGroups && (
                         <View style={{ marginTop: Spacing.huge, marginBottom: Spacing.huge }}>
                             <Text style={[styles.sectionTitle, { color: theme.text, marginBottom: Spacing.md }]}>Delete Group</Text>
                             <Button
@@ -627,7 +647,7 @@ export default function GroupsScreen() {
             <View style={styles.headerContainer}>
                 <ScreenHeader
                     title="Groups"
-                    subtitle="Your group training"
+                    subtitle={isAdmin ? 'All group training' : 'Your group training'}
                     onBack={() => router.navigate('/')}
                     backLabel="Dashboard"
                     right={
@@ -651,7 +671,9 @@ export default function GroupsScreen() {
                                     >
                                         <View>
                                             <Text style={[styles.groupNameText, { color: theme.text }]}>{group.name}</Text>
-                                            <Text style={[styles.groupMetaText, { color: theme.textSecondary }]}>Created {format(group.createdAt, 'MMM d, yyyy')}</Text>
+                                            <Text style={[styles.groupMetaText, { color: theme.textSecondary }]}>
+                                                {isAdmin ? `${trainerName(group.ptId)} · ` : ''}Created {format(group.createdAt, 'MMM d, yyyy')}
+                                            </Text>
                                         </View>
                                         <Ionicons name="chevron-forward" size={20} color={theme.textSecondary} />
                                     </TouchableOpacity>
@@ -666,7 +688,9 @@ export default function GroupsScreen() {
                 <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.modalOverlay, { backgroundColor: theme.overlay }]}>
                     <View style={[styles.modalContent, { backgroundColor: theme.card }]}>
                         <Text style={[styles.modalTitle, { color: theme.text }]}>Create Group</Text>
-                        <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>Give your new training group a name</Text>
+                        <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
+                            {isAdmin ? 'Name the group and choose who runs it' : 'Give your new training group a name'}
+                        </Text>
 
                         <TextField
                             containerStyle={styles.modalInput}
@@ -676,8 +700,38 @@ export default function GroupsScreen() {
                             autoCapitalize="words"
                         />
 
+                        {isAdmin && (
+                            <View style={styles.modalInput}>
+                                <Text style={[styles.pickerLabel, { color: theme.textSecondary }]}>Trainer</Text>
+                                <ScrollView style={styles.trainerList} nestedScrollEnabled>
+                                    {trainers.map(t => {
+                                        const selected = t.id === newGroupPtId;
+                                        return (
+                                            <TouchableOpacity
+                                                key={t.id}
+                                                accessibilityRole="radio"
+                                                accessibilityState={{ selected }}
+                                                onPress={() => setNewGroupPtId(t.id)}
+                                                style={[
+                                                    styles.trainerOption,
+                                                    { borderColor: selected ? theme.tint : theme.border, backgroundColor: selected ? theme.tint + '18' : 'transparent' },
+                                                ]}
+                                            >
+                                                <Text style={[styles.listItemText, { color: theme.text, flex: 1 }]}>{t.name}</Text>
+                                                <Ionicons
+                                                    name={selected ? 'radio-button-on' : 'radio-button-off'}
+                                                    size={20}
+                                                    color={selected ? theme.tint : theme.textSecondary}
+                                                />
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </ScrollView>
+                            </View>
+                        )}
+
                         <View style={styles.modalActions}>
-                            <Button variant="secondary" label="Cancel" onPress={() => setCreateModalVisible(false)} disabled={creatingGroup} style={{ flex: 1 }} />
+                            <Button variant="secondary" label="Cancel" onPress={() => { setCreateModalVisible(false); setNewGroupPtId(null); }} disabled={creatingGroup} style={{ flex: 1 }} />
                             <Button variant="primary" label="Create" onPress={handleCreateGroup} loading={creatingGroup} style={{ flex: 1 }} />
                         </View>
                     </View>
@@ -717,6 +771,9 @@ const styles = StyleSheet.create({
     modalSubtitle: { ...Typography.subhead, fontWeight: '400', marginBottom: Spacing.lg },
     modalInput: { marginBottom: Spacing.xl },
     modalActions: { flexDirection: 'row', gap: Spacing.sm },
+    pickerLabel: { ...Typography.footnote, marginBottom: Spacing.sm },
+    trainerList: { maxHeight: 220 },
+    trainerOption: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderWidth: 1, borderRadius: Radii.md, marginBottom: Spacing.sm },
 
     slotsContainer: { padding: Spacing.xl, paddingBottom: Spacing.huge },
 });

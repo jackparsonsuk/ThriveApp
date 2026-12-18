@@ -52,6 +52,16 @@ export const getPTGroups = async (ptId: string): Promise<Group[]> => {
     })) as Group[];
 };
 
+// Fetch every group, whichever PT owns it (Admin view)
+export const getAllGroups = async (): Promise<Group[]> => {
+    const snapshot = await getDocs(collection(db, GROUPS_COLLECTION));
+    return snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        createdAt: doc.data().createdAt?.toDate() || new Date()
+    })) as Group[];
+};
+
 // Fetch groups a client is a member of
 export const getClientGroups = async (userId: string): Promise<Group[]> => {
     const q = query(
